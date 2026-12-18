@@ -297,6 +297,13 @@ local function layout(z, d)
 end
 
 local mode = "zygor"
+-- Share the visible choices across Daylight, Guide Steward and WoW Settings.
+-- Keep the complete set of saved values valid across different addon sets.
+local order = {"zygor", "none"}
+local function integratedRXP()
+    local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+    return loaded and (loaded("DaylightSPF") or loaded("DaylightUI_ShortestPathForever")) and getRXP()
+end
 local function viewer()
     return _G.ZGV or _G.ZygorGuidesViewer
 end
@@ -331,17 +338,17 @@ refresh = function()
         requested = nil
         showZygor()
     end
-    local auto = mode == "auto" and not (r and (r:IsShown() or hidden == r))
-    local want = not disabled and (mode == "zygor" or auto) and t and f and f:IsShown()
+    local integrated = integratedRXP()
+    order[3] = integrated and "auto" or nil
+    order[4] = integrated and "rxp" or nil
+    local want = not disabled and (mode == "zygor" or mode == "auto") and t and f and f:IsShown()
         and f:GetWidth() > 1 and f:GetHeight() > 1 and z.db and z.db.profile and not z.loading
     if dock and (not want or dock.f ~= f or dock.t ~= t) then detach() end
     if want and not dock then attach(z, q, t) end
     -- Hide the RXP display only after we have somewhere to put Zygor.
     -- SPF's own visibility hooks release its reserved space. Leave ordinary
     -- floating RXP windows alone when there is no Daylight integration.
-    local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
-    local integrated = loaded and (loaded("DaylightSPF") or loaded("DaylightUI_ShortestPathForever"))
-    local suppress = integrated and not disabled and t and (mode == "none" or (mode == "zygor" and dock))
+    local suppress = integrated and not disabled and t and (mode == "none" or dock)
     if hidden and (hidden ~= r or not suppress) then releaseRXP() end
     if suppress and r and r:IsShown() then
         hidden = r
@@ -351,7 +358,7 @@ refresh = function()
 end
 
 local names = {auto="Automatic", rxp="RestedXP", zygor="Zygor", none="None"}
-local order = {"auto", "rxp", "zygor", "none"}
+local validModes = {"zygor", "none", "auto", "rxp"}
 local function setMode(value, user)
     if not names[value] then return end
     mode, folded, requested = value, false, user and value == "zygor"
@@ -361,12 +368,15 @@ end
 local bridge = {}
 function bridge.Option()
     return {type="dropdown", label="Embedded guide", values=names, order=order,
-        desc="Automatic prefers visible RestedXP, then Zygor. None hides embedded RestedXP and returns Zygor to its floating position. Arrow routing stays separate.",
+        desc="Zygor docks above your quests. None returns the viewer to its floating position. Your travel arrow stays unchanged.",
         get=function() return mode end, default=function() return "zygor" end,
         set=function(value) setMode(value, true) end}
 end
 function bridge.UsesZygor()
-    return not disabled and (mode == "zygor" or (mode == "auto" and (dock ~= nil or not getRXP())))
+    if disabled then return false end
+    if mode ~= "auto" then return mode == "zygor" end
+    local r = integratedRXP() and rxpWindow()
+    return dock ~= nil or not (r and r:IsShown())
 end
 function bridge.ActionLabel()
     if not disabled and mode == "none" then return "Left-click opens embedded guide settings" end
@@ -407,7 +417,7 @@ ui:RegisterModule("ZygorForDaylightTracker", {
 
 G.RegisterProfiles({
     title="Zygor for Daylight", note="Choose the guide shown in Daylight. Guide progress and travel settings stay with their respective addons.",
-    defaults={embeddedGuide="zygor"}, rules={embeddedGuide=order},
+    defaults={embeddedGuide="zygor"}, rules={embeddedGuide=validModes},
     panel={{"embeddedGuide","Embedded guide",order,function(v) return names[v] end}},
     read=function() return {embeddedGuide=mode} end,
     write=function(v) setMode(v.embeddedGuide, G.ready) end,
