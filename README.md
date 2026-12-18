@@ -4,7 +4,9 @@ Put Zygor's interactive guide above your quests. The viewer follows Daylight's q
 
 Requires **Daylight UI**, its **Quest Tracker**, and **Zygor Guides Viewer for Forever**. The addon works on its own. Zygor Bridge can style the viewer. No guides are included.
 
-![Zygor docked above the Daylight quest list](https://raw.githubusercontent.com/bhuddleston42/ZygorForDaylight/main/assets/zygor-daylight.png)
+![Zygor between the Daylight minimap and quest list in Stormwind](https://raw.githubusercontent.com/bhuddleston42/ZygorForDaylight/main/assets/zygor-daylight.png)
+
+[View the guide and quest list up close](https://raw.githubusercontent.com/bhuddleston42/ZygorForDaylight/main/assets/zygor-daylight-detail.png)
 
 ## Choose a guide
 
