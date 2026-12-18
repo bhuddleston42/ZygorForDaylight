@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: Zygor for Daylight (DaylightUI Plugin)
+## Notes: Embed Zygor's interactive guide in the Daylight quest tracker. Switch between Zygor and RestedXP without changing navigation.
+## Author: Baraius
+## Version: 0.1.0
+## Dependencies: DaylightUI, DaylightUI_Quests, ZygorGuidesViewerForever
+## OptionalDeps: DaylightSPF, DaylightUI_ShortestPathForever, ZygorDaylightBridge, RXPGuides
+## Category: DaylightUI Plugins
+## Group: ZygorForDaylight
+## SavedVariables: ZygorForDaylightProfilesDB
+
+Libs\LibStub.lua
+Libs\StewardProfiles.lua
+Libs\StewardSettings.lua
+Tracker.lua
