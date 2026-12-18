@@ -312,9 +312,21 @@ if gs then
     option.set("rxp")
     eq(shared.get(),"rxp")
 end
+-- A late reparent fires Zygor's OnSizeChanged after AceDB removes defaults.
+-- The real viewer needs its working profile to refresh, even on logout.
+selectGuide("zygor")
+eq(master.parent,clip)
+eq(r.shown,false)
+local lastY = y()
+local function tooLate() error("redrew a viewer during shutdown") end
+master.SetParent, r.Show = tooLate, tooLate
+signals.StyleChanged()
 event("PLAYER_LOGOUT")
-eq(master.parent,UIParent)
-eq(y(),0)
+flush()
+tick()
+eq(master.parent,clip)
+eq(r.shown,false)
+eq(y(),lastY)
 local db=ZygorForDaylightProfilesDB
 eq(db.profiles[db.assignments["player-001"]].embeddedGuide,option.get(),"saved preference")
 print("Zygor for Daylight passed "..checks.." checks")

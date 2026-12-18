@@ -418,7 +418,8 @@ for _, event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENA
 events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGOUT" then
         quitting = true
-        if not InCombatLockdown() then detach(); releaseRXP() end
+        -- The frame tree is discarded. Reparenting here resizes the viewer after
+        -- its saved-variable defaults may already have been removed.
         return
     end
     if event == "PLAYER_LOGIN" then G.ready = true end
