@@ -1,6 +1,6 @@
 # Zygor for Daylight
 
-Keep your current Zygor step between the minimap and your quests. The interactive viewer moves, resizes and fades with Daylight’s quest tracker.
+Dock Zygor’s interactive guide between your minimap and quest list. It moves, resizes and fades with Daylight’s quest tracker.
 
 ![Zygor between the Daylight minimap and quest list in Stormwind](https://raw.githubusercontent.com/bhuddleston42/ZygorForDaylight/main/assets/zygor-daylight.png)
 
