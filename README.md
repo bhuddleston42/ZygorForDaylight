@@ -17,3 +17,7 @@ Enable **Daylight UI**, its **Quest Tracker** and **Zygor Guides Viewer for Fore
 ## Settings
 
 Choose **None** under **Embedded guide** to return Zygor to its floating position. Choose **Zygor** to dock it again. Each character starts with separate settings. Use **Profiles** to share or copy them.
+
+## UI support
+
+The guide header and panel match your **Daylight** quest tracker. Your guide moves, resizes and fades with the quest list while Zygor’s own controls stay within reach. Requires **Daylight** with the **Quest Tracker** enabled and **Zygor Guides Viewer for Forever**.
