@@ -10,6 +10,8 @@ Dock Zygor’s interactive guide between your minimap and quest list. It moves, 
 
 Enable **Daylight UI**, its **Quest Tracker** and **Zygor Guides Viewer for Forever**. Open a guide in Zygor and it docks automatically. You’ll need your own Zygor guides.
 
+- Your action buttons sit beside the heading. Drag them to move them elsewhere.
+- Close a guide with the **×** on its tab. Scroll over the guide or heading to reach **Submit** on the feedback form.
 - Click the **Zygor** heading to fold or reopen the guide.
 - Use the arrows beside the heading to page through a long step.
 - If you closed the viewer, open **Daylight → Zygor for Daylight → Guide window → Show and dock**.

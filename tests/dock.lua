@@ -68,6 +68,9 @@ function F:CreateTexture() return CreateFrame("Texture",nil,self) end
 function F:SetTexture(v) self.texture=v end
 function F:SetRotation(a) self.angle=a end
 function F:IsMouseOver() return false end
+function F:GetLeft() return self.left or 300 end
+function F:GetRight() return self:GetLeft()+self.w end
+function F:GetTop() return 700 end
 for _,key in ipairs({"SetNormalFontObject","SetHighlightFontObject","SetNormalTexture","SetPushedTexture","SetDisabledTexture","SetEnabled","EnableMouseWheel","SetClipsChildren"}) do F[key]=function() end end
 function hooksecurefunc(t,k,fn)
     local orig=t[k]
@@ -86,6 +89,7 @@ local function event(e,...)
 end
 local function tick() for _,fn in ipairs(tickers) do fn() end; flush() end
 UIParent=CreateFrame("Frame")
+UIParent:SetSize(1280,900)
 local holder=CreateFrame("Frame",nil,UIParent)
 local view=CreateFrame("Frame",nil,holder)
 view:SetPoint("TOPRIGHT",holder,"TOPRIGHT",0,-33)
@@ -230,6 +234,93 @@ local title
 for _,b in ipairs(frames) do if b.label and b.chevron then title=b end end
 eq(box.look,"Quests")
 eq(title.label.text,"ZYGOR")
+do
+    local bar=CreateFrame("Frame",nil,UIParent)
+    bar:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",42,70)
+    bar:SetSize(80,40);bar.snapped=true
+    ZGV.ActionBar={Frame=bar,IsExpandingRight=function() return true end,
+        SavePosition=function() bar:ClearAllPoints();bar:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",100,100) end}
+    tick()
+    eq(slot.h,290,"action buttons use no extra tracker height")
+    eq(bar:GetPoint(),"RIGHT","right edge of action bar faces title")
+    eq(select(2,bar:GetPoint()),UIParent,"no secure anchor to tracker")
+    close(select(4,bar:GetPoint()),(300-6)*.8,"gap outside left edge")
+    close(select(5,bar:GetPoint()),(700-12-7.5)*.8,"center on the title text")
+    ZGV.ActionBar:SavePosition();flush()
+    eq(bar:GetPoint(),"RIGHT","restore side placement after native snap")
+    bar:SetScale(1.5);slot.left=100;tick()
+    eq(bar:GetPoint(),"LEFT","switch sides if scaled bar won't fit")
+    close(select(4,bar:GetPoint()),(100+slot.w+6)*.8/1.5,"gap outside right edge")
+    slot.left=300;tick()
+    eq(bar:GetPoint(),"RIGHT","prefer left again when there is room")
+    headerSize=16;signals.StyleChanged();flush()
+    close(select(5,bar:GetPoint()),(700-12-9.5)*.8/1.5,"track new font size")
+    headerSize=12;signals.StyleChanged();flush()
+    title:fire("OnClick");flush();eq(slot.h,38,"no action row when collapsed")
+    title:fire("OnClick");flush()
+    bar.snapped=false;bar:ClearAllPoints();bar:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",21,80);tick()
+    eq(slot.h,290,"dragging away does not shift quests")
+    eq(select(4,bar:GetPoint()),21,"retain manual placement")
+    combat=true;bar.snapped=true;tick()
+    eq(select(4,bar:GetPoint()),21,"no protected frame changes in combat")
+    combat=false;event("PLAYER_REGEN_ENABLED")
+    eq(slot.h,290)
+    eq(bar:GetPoint(),"RIGHT","resume side placement after combat")
+    bar:Hide();flush();eq(slot.h,290)
+    ZGV.ActionBar=nil;tick()
+    eq(select(4,bar:GetPoint()),21,"release original anchor")
+    f.Border=CreateFrame("Frame",nil,f)
+    local rating=CreateFrame("Frame",nil,f.Border)
+    f.Border.Scroll=CreateFrame("ScrollFrame",nil,f.Border)
+    rating.scroll=CreateFrame("ScrollFrame",nil,rating)
+    rating.scroll.child=CreateFrame("EditBox",nil,rating.scroll)
+    local textWheels=0
+    rating.scroll:SetScript("OnMouseWheel",function() textWheels=textWheels+1 end)
+    f.Border.Scroll:SetScript("OnMouseWheel",function() end)
+    ZGV.BugReport={GuideRating={GuideRatingViewer=rating}}
+    f:SetHeight(350);tick()
+    eq(slot.h,38+368,"inline form fits including submit")
+    rating:Hide();flush();eq(slot.h,290,"restore normal limit")
+    rating:SetParent(UIParent);rating:Show();tick();eq(slot.h,290,"ignore popup")
+    rating:SetParent(f.Border);f:SetHeight(900);tick()
+    eq(view.h,100,"preserve quests alongside oversized form")
+    f:fire("OnMouseWheel",-1);flush()
+    eq(select(5,f:GetPoint())>0,true,"wheel over native viewer")
+    local offset=select(5,f:GetPoint())
+    rating.scroll.child:SetHeight(300)
+    rating.scroll:fire("OnMouseWheel",-1);flush()
+    eq(select(5,f:GetPoint()),offset,"long comments keep native scrolling")
+    rating.scroll.child:SetHeight(20)
+    rating.scroll:fire("OnMouseWheel",-1);flush()
+    eq(textWheels,2,"preserve native feedback handler")
+    close(select(5,f:GetPoint())-offset,32/1.04,"wheel over empty comment box")
+    f.Border.Scroll:fire("OnMouseWheel",-1);flush()
+    close(select(5,f:GetPoint())-offset,64/1.04,"wheel over inner step area")
+    title:fire("OnMouseWheel",-100);flush()
+    close(select(5,f:GetPoint())*1.04,940-416-2,"header wheel reaches bottom")
+    rating:Hide();flush();eq(select(5,f:GetPoint())<0,true,"reset after rating")
+    f.Border.Scroll:fire("OnMouseWheel",-1);flush()
+    eq(select(5,f:GetPoint())<0,true,"no forwarding during ordinary steps")
+    ZGV.BugReport=nil
+end
+local tabs={}
+ZGV.Tabs={Pool=tabs}
+for i=1,2 do
+    local b=CreateFrame("Button",nil,f)
+    local c=CreateFrame("Frame",nil,b);c:SetSize(13,11);c:Hide()
+    local x=CreateFrame("Button",nil,c);x:Hide()
+    local text=CreateFrame("FontString",nil,b);text:SetPoint("RIGHT",b,"RIGHT",-1,0)
+    local tab={guide={},Button=b,Text=text,Close=x,ButtonsContainer=c}
+    x:SetScript("OnClick",function() tab.guide=nil;b:Hide() end)
+    tabs[i]=tab
+end
+tick()
+eq(tabs[1].Close:IsVisible() and tabs[2].Close:IsVisible(),true,"both native close buttons")
+tabs[2].Close:Hide();tabs[2].ButtonsContainer:Hide();flush()
+eq(tabs[2].Close:IsVisible(),true,"persistent after hover ends")
+eq(select(4,tabs[2].Text:GetPoint())<=-13,true,"leave room for X")
+tabs[1].Close:fire("OnClick");flush()
+eq(tabs[1].guide==nil and tabs[2].guide~=nil,true,"native click closes just its tab")
 eq(title.label.justify,"LEFT")
 eq(title.label.font,"Quest font")
 eq(title.label.color,arg[3] and .95 or "header")
@@ -272,6 +363,8 @@ eq(addon.ActionLabel(),"Left-click opens embedded guide settings")
 eq(select(2,f:GetPoint()),master)
 eq(select(4,master:GetPoint()),60)
 eq(f.clamp,true)
+eq(tabs[2].Close:IsVisible(),false,"floating viewer goes back to hover controls")
+eq(select(4,tabs[2].Text:GetPoint()),-1,"restore tab label inset")
 eq(view.h,560)
 eq(y(),-40,"restore latest journey offset")
 view:ClearAllPoints()
@@ -286,6 +379,24 @@ RXP={v2={IsEnabled=function() return true end,state={guideWindow={frame=r}}},set
 tick()
 eq(master.parent,clip,"a floating second guide does not displace Zygor")
 eq(r.shown,true,"leave unintegrated guide alone")
+DaylightUI.Plugins=DaylightUI.Plugins or {list={}}
+integrated=true;event("ADDON_LOADED");flush()
+eq(r.shown,true,"an unregistered folder cannot own the RXP dock")
+integrated=false
+addon.SetRestedXPDock(true);flush()
+eq(option.order[4],"rxp","Guide Steward without Daylight SPF")
+eq(r.shown,false,"one guide when Zygor is docked")
+selectGuide("rxp")
+eq(master.parent,UIParent,"release the Zygor slot")
+eq(r.shown,true,"return to the native RestedXP dock")
+selectGuide("none")
+eq(r.shown,false,"None hides the integrated guide")
+selectGuide("auto")
+eq(master.parent,clip)
+addon.SetRestedXPDock(false);flush()
+eq(r.shown,true,"restore the floating guide when the host stops")
+eq(option.order[4],nil)
+DaylightUI.Plugins.list.DaylightSPF={}
 integrated=true;event("ADDON_LOADED");flush()
 eq(master.parent,clip,"automatic keeps a visible Zygor docked")
 eq(r.shown,false)
@@ -301,9 +412,11 @@ eq(addon.UsesZygor(),true,"reopen Zygor when neither viewer is visible")
 r:Show();flush()
 f:Show();flush()
 eq(master.parent,clip,"Zygor takes priority again on reopen")
+eq(addon.IsDocked(),true,"Automatic mode reports actual dock")
 eq(r.shown,false)
 selectGuide("rxp")
 eq(r.shown,true,"honor explicit second guide")
+eq(addon.IsDocked(),false,"floating Zygor does not own navigation")
 eq(master.parent,UIParent)
 selectGuide("zygor")
 eq(master.parent,clip)

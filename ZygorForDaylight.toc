@@ -2,7 +2,7 @@
 ## Title: Zygor for Daylight (DaylightUI Plugin)
 ## Notes: Embed Zygor's interactive guide in the Daylight quest tracker. Fold the guide to make more room for quests.
 ## Author: Baraius
-## Version: 0.1.2
+## Version: 0.2.0
 ## Dependencies: DaylightUI, DaylightUI_Quests, ZygorGuidesViewerForever
 ## OptionalDeps: DaylightSPF, DaylightUI_ShortestPathForever, ZygorDaylightBridge, RXPGuides
 ## Category: DaylightUI Plugins

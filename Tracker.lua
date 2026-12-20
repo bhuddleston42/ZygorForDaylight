@@ -1,4 +1,4 @@
--- A single Daylight slot. SPF keeps ownership of RestedXP and the journey.
+-- A single Daylight slot. Daylight SPF or Guide Steward hosts RestedXP.
 -- The viewer stays native. Only its transient screen placement changes.
 local addon, G = ...
 if not (DaylightUI and DaylightUI.API) then return end
@@ -60,6 +60,102 @@ local function limit(t, max)
     return math.max(math.min(100, max), max - dock.reserve)
 end
 
+-- Keep Zygor's secure buttons on UIParent. Only override the visual
+-- position of a snapped bar while the viewer is docked.
+local function moving(bar)
+    return bar.IsDragging and bar:IsDragging()
+end
+
+local function releaseBar(d)
+    local bar = d.bar
+    if bar and bar.snapped and not moving(bar) and not d.action.Lockdown and d.originalBar then
+        bar:ClearAllPoints()
+        bar:SetPoint(unpack(d.originalBar))
+    end
+    d.bar, d.action, d.originalBar = nil, nil, nil
+end
+
+local function positionBar(d)
+    local b = d.bar
+    if not b or not b.snapped or not b:IsShown() or moving(b) or d.action.Lockdown or InCombatLockdown()
+        or not d.t.holder:IsVisible() then return end
+    local left, right, top = d.slot:GetLeft(), d.slot:GetRight(), d.slot:GetTop()
+    if not left or not right or not top then return end
+    -- Work in the bar's coordinate system. Keep its nearest edge six
+    -- tracker pixels from the panel, regardless of button order or count.
+    local ratio = d.slot:GetEffectiveScale() / b:GetEffectiveScale()
+    local screen = UIParent:GetWidth() * UIParent:GetEffectiveScale() / b:GetEffectiveScale()
+    local y = (top - d.titleCenter) * ratio
+    local width = b:GetWidth()
+    left, right = (left - 6) * ratio, (right + 6) * ratio
+    local corner, x = "RIGHT", left
+    if left < width then
+        -- If neither side fits, keep the buttons on screen on the roomier side.
+        if screen - right > left then
+            corner, x = "LEFT", math.min(right, screen - width)
+        else
+            x = width
+        end
+    end
+    local p, rel, rp, ox, oy = b:GetPoint(1)
+    if p == corner and rel == UIParent and rp == "BOTTOMLEFT" and math.abs(ox-x)<.01 and math.abs(oy-y)<.01 then return end
+    if not d.originalBar and p then d.originalBar = {p, rel, rp, ox, oy} end
+    b:ClearAllPoints()
+    b:SetPoint(corner, UIParent, "BOTTOMLEFT", x, y)
+end
+
+local function trackBar(z, d)
+    local action = z.ActionBar
+    local bar = action and action.Frame
+    watch(bar)
+    if action and action.SavePosition and not watched[action] then
+        watched[action] = true
+        hooksecurefunc(action, "SavePosition", queue)
+    end
+    if d.bar and (bar ~= d.bar or not bar.snapped or not bar:IsShown()) then releaseBar(d) end
+    if bar and bar.snapped and bar:IsShown() then d.bar, d.action = bar, action end
+end
+
+-- Keep the real per-guide close controls (including their tooltip and
+-- RemoveTab handler). Zygor normally hides both on mouse leave.
+local function tabLabels(d, pool)
+    d.tabs = d.tabs or {}
+    for _, tab in pairs(pool or {}) do
+        local b, c, x, text = tab.Button, tab.ButtonsContainer, tab.Close, tab.Text
+        if tab.guide and b and b:IsShown() and c and x and text then
+            local state = d.tabs[tab]
+            if not state then
+                state = {box=c:IsShown(), close=x:IsShown()}
+                d.tabs[tab] = state
+                if not watched[x] then
+                    watched[x] = true
+                    local function changed() if dock then queue() end end
+                    x:HookScript("OnHide", changed)
+                    c:HookScript("OnHide", changed)
+                    b:HookScript("OnShow", changed)
+                end
+            end
+            for i=1,text:GetNumPoints() do
+                local point, rel, side, offset, y = text:GetPoint(i)
+                if point == "RIGHT" then
+                    if offset ~= state.inset then state.right = {point, rel, side, offset, y} end
+                    state.inset = state.right[4] - c:GetWidth() - 2
+                    if offset ~= state.inset then text:SetPoint(point, rel, side, state.inset, y) end
+                    break
+                end
+            end
+            c:Show()
+            x:Show()
+        end
+    end
+end
+
+local function feedback(z)
+    local r = z.BugReport and z.BugReport.GuideRating
+    local form = r and r.GuideRatingViewer
+    if form and z.Frame and z.Frame.Border and form:GetParent() == z.Frame.Border then return form end
+end
+
 -- SPF animates the quest list anchor. Keep its *incoming* offset, even
 -- mid-animation, so repeated updates cannot compound our reservation.
 local placing
@@ -80,6 +176,7 @@ local function place(d)
         d.slot:SetPoint(up and "TOPRIGHT" or "BOTTOMRIGHT", d.t.view,
             up and "BOTTOMRIGHT" or "TOPRIGHT", d.pad, up and -gap or gap)
     end
+    positionBar(d)
 end
 
 local function observe(q, t)
@@ -126,6 +223,12 @@ local function detach()
     local d = dock
     if not d then return end
     dock = nil
+    releaseBar(d)
+    for tab, state in pairs(d.tabs or {}) do
+        if state.right then tab.Text:SetPoint(unpack(state.right)) end
+        tab.Close:SetShown(state.close)
+        tab.ButtonsContainer:SetShown(state.box)
+    end
     d.master:SetParent(d.parent)
     d.f:ClearAllPoints()
     for _, point in ipairs(d.points) do d.f:SetPoint(unpack(point)) end
@@ -156,6 +259,7 @@ local function createSlot(q)
     clip:SetScript("OnMouseWheel", function(_, n) scroll(n * 32) end)
     title = CreateFrame("Button", nil, slot)
     title:SetPoint("TOPLEFT")
+    title:SetScript("OnMouseWheel", function(_, n) scroll(n * 32) end)
     title:SetPoint("TOPRIGHT")
     title.label = ui.Style.Text(title, 12, "LEFT", q.MEDIA and q.MEDIA.font)
     title.label:SetWordWrap(false)
@@ -192,6 +296,7 @@ local function header(d, boxed, pad)
     local look, metrics = t.Look(), q.Layout
     local size, arrow = look.s.header, q.Rows.CHEVRON
     local top = (boxed and pad[2] or 0) + metrics.HEADER_TOP
+    d.titleCenter = top + (size + metrics.LEADING) / 2
     local ruleY = top + size + metrics.LEADING + metrics.HEADER_PAD
     local height = ruleY + metrics.HEADER_LINE + metrics.HEADER_GAP
     local x = d.pad
@@ -216,6 +321,27 @@ local function header(d, boxed, pad)
         api.Skin(panel, {look="Quests", panel=true})
     end
     return height
+end
+
+-- Several nested native frames consume wheel events. Leave step paging,
+-- Ctrl+zoom and multiline comments alone. A short comment has no scroll
+-- range of its own, so a wheel there should still reach the Submit row.
+local wheelHooked = {}
+local function forwardWheel(frame)
+    if not frame or wheelHooked[frame] or not frame.HookScript then return end
+    wheelHooked[frame] = true
+    frame:HookScript("OnMouseWheel", function(self, n)
+        local d = dock
+        if not d or folded or not d.overflow or d.overflow <= 0 or not d.slot:IsVisible()
+            or (IsControlKeyDown and IsControlKeyDown()) then return end
+        if self ~= d.f then
+            if not d.form or not d.form:IsShown() or d.form:GetParent() ~= d.f.Border then return end
+            if self == d.form.scroll then
+                if self.child and self.child:GetHeight() > self:GetHeight() then return end
+            elseif self ~= d.f.Border.Scroll then return end
+        end
+        scroll(n * 32)
+    end)
 end
 
 local function attach(z, q, t)
@@ -248,14 +374,29 @@ local function layout(z, d)
     d.pad, d.gap = boxed and pad[1] or 0, (boxed and pad[2] or 0) + 6
     d.bottomGap = (boxed and (pad[3] or pad[2]) or 0) + 6
     local headerHeight = header(d, boxed, pad)
+    trackBar(z, d)
+    tabLabels(d, z.Tabs and z.Tabs.Pool)
+    local form = feedback(z)
+    watch(form)
+    local rating = form and form:IsShown() or false
+    d.form = rating and form or nil
+    forwardWheel(f)
+    if rating then
+        forwardWheel(f.Border.Scroll)
+        forwardWheel(form.scroll)
+    end
     local width = t.Width() + 2*d.pad
     local max = tonumber(api.GetSetting("Quests", "maxHeight")) or 560
     -- Scale the surrounding viewport, never write the viewer's profile or
     -- resizer. Its tabs, scroll area and buttons stay on the same scale.
     local ratio = (width - 4) / f:GetWidth()
     local natural = math.ceil(f:GetHeight() * ratio) + 4
-    local height = math.min(natural, math.max(32, math.min(310, math.floor(max * .45), max - 100 - headerHeight - 6)))
-    if z.CurrentStep ~= d.step or z.CurrentGuide ~= d.guide then
+    -- Only inline end-of-guide feedback borrows the extra room. Keep
+    -- the native text size and leave 100px for the quest list.
+    local room = math.max(32, max - 100 - headerHeight - 6)
+    local height = math.min(natural, rating and room or math.max(32, math.min(310, math.floor(max * .45), room)))
+    if z.CurrentStep ~= d.step or z.CurrentGuide ~= d.guide or rating ~= d.rating then
+        d.rating = rating
         d.step, d.guide, d.scroll = z.CurrentStep, z.CurrentGuide, 0
     end
     d.height, d.overflow = height, natural - height
@@ -287,6 +428,7 @@ local function layout(z, d)
     -- Hiding a viewer ancestor writes enable_viewer=false in Zygor.
     clip:SetAlpha(visible and 1 or 0)
     clip:EnableMouseWheel(visible and d.overflow > 0)
+    title:EnableMouseWheel(visible and d.overflow > 0)
     -- The quest box already contributes its top padding at the stack origin.
     local reserve = total + 6
     if d.pending or reserve ~= d.reserve or max ~= d.max or d.pad ~= d.lastPad or (d.up and d.bottomGap or d.gap) ~= d.lastGap then
@@ -294,15 +436,26 @@ local function layout(z, d)
         reflow(d)
     end
     title:SetShown(t.holder:IsVisible())
+    positionBar(d)
 end
 
 local mode = "zygor"
 -- Share the visible choices across Daylight, Guide Steward and WoW Settings.
 -- Keep the complete set of saved values valid across different addon sets.
 local order = {"zygor", "none"}
-local function integratedRXP()
+local nativeDock = false
+local function hasDaylightSPF()
     local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
-    return loaded and (loaded("DaylightSPF") or loaded("DaylightUI_ShortestPathForever")) and getRXP()
+    -- The old folder can contain just a SavedVariables importer.
+    local plugins = DaylightUI and DaylightUI.Plugins and DaylightUI.Plugins.list
+    if plugins then
+        local current, old = plugins.DaylightSPF, plugins.DaylightUI_ShortestPathForever
+        return (current and not current.off) or (old and not old.off)
+    end
+    return loaded and (loaded("DaylightSPF") or loaded("DaylightUI_ShortestPathForever"))
+end
+local function integratedRXP()
+    if nativeDock or hasDaylightSPF() then return getRXP() end
 end
 local function viewer()
     return _G.ZGV or _G.ZygorGuidesViewer
@@ -346,7 +499,7 @@ refresh = function()
     if dock and (not want or dock.f ~= f or dock.t ~= t) then detach() end
     if want and not dock then attach(z, q, t) end
     -- Hide the RXP display only after we have somewhere to put Zygor.
-    -- SPF's own visibility hooks release its reserved space. Leave ordinary
+    -- The host releases its reserved space on hide. Leave ordinary
     -- floating RXP windows alone when there is no Daylight integration.
     local suppress = integrated and not disabled and t and (mode == "none" or dock)
     if hidden and (hidden ~= r or not suppress) then releaseRXP() end
@@ -366,11 +519,23 @@ local function setMode(value, user)
 end
 
 local bridge = {}
+-- Guide Steward loads after this addon. Update the existing picker in place
+-- when its native tracker starts or stops, including after a module reload.
+function bridge.SetRestedXPDock(active)
+    active = not not active
+    if nativeDock == active then return end
+    nativeDock = active
+    queue()
+end
 function bridge.Option()
     return {type="dropdown", label="Embedded guide", values=names, order=order,
-        desc="Zygor docks above your quests. None returns the viewer to its floating position. Your travel arrow stays unchanged.",
+        desc="Zygor docks above your quests. None returns the viewer to its floating position. Guide Steward pauses automatic routing to the hidden guide while Zygor is docked.",
         get=function() return mode end, default=function() return "zygor" end,
         set=function(value) setMode(value, true) end}
+end
+-- A preference can be selected while the viewer is closed or still loading.
+function bridge.IsDocked()
+    return not disabled and dock ~= nil and dock.f:IsShown()
 end
 function bridge.UsesZygor()
     if disabled then return false end
@@ -447,6 +612,16 @@ C_Timer.NewTicker(.5, function()
     local f, step, guide, loading = z and z.Frame, z and z.CurrentStep, z and z.CurrentGuide, z and z.loading
     local max, width, scale = t and api.GetSetting("Quests","maxHeight"), t and t.Width(), f and f:GetScale()
     local ts, box = t and t.view:GetEffectiveScale(), t and api.GetSetting("Quests","box")
+    if dock and z and not InCombatLockdown() then
+        local bar = z.ActionBar and z.ActionBar.Frame
+        local form = feedback(z)
+        if (bar and bar.snapped and bar:IsShown() and bar or nil) ~= dock.bar
+            or (form and form:IsShown() or false) ~= dock.rating then queue() end
+        if dock.bar then positionBar(dock) end
+        for _,tab in pairs(z.Tabs and z.Tabs.Pool or {}) do
+            if tab.guide and tab.Button and tab.Button:IsShown() and not dock.tabs[tab] then queue(); break end
+        end
+    end
     if z ~= lastZ or f ~= lastF or r ~= lastR or t ~= lastT or step ~= lastStep or guide ~= lastGuide
         or max ~= lastMax or width ~= lastWidth or scale ~= lastScale or loading ~= lastLoad or ts ~= lastTrackerScale or box ~= lastBox then
         lastTrackerScale, lastBox = ts, box

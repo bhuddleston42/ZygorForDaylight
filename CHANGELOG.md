@@ -1,3 +1,11 @@
+# 0.2.0
+
+- Zygor’s action buttons sit beside the heading, leaving more room for guide steps and quests. They appear on the left when space allows. Drag the bar to place it yourself.
+- Each docked guide tab keeps its close button visible.
+- End-of-guide feedback gets more room. Scroll over the viewer or the Zygor heading to reach Submit on shorter trackers.
+
+The guide picker recognizes Guide Steward’s built-in Daylight dock. The two addons coordinate which guide and arrow you see during a trip.
+
 # 0.1.2
 
 Automatic now keeps Zygor docked whenever its viewer is open. The settings menu hides guide switching when only Zygor is available. Existing profile choices are preserved.
