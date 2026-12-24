@@ -46,13 +46,25 @@ local function rxpWindow()
     return rxp.RXPFrame or _G.RXPFrame
 end
 
+local returning
 local function releaseRXP()
     if not hidden then return end
     local f = hidden
     hidden = nil
     local rxp = getRXP()
     local p = rxp and rxp.settings and rxp.settings.profile
-    if f == rxpWindow() and not (p and (p.showEnabled == false or p.hideGuideWindow)) then f:Show() end
+    if f ~= rxpWindow() or (p and (p.showEnabled == false or p.hideGuideWindow)) then return end
+    f:Show()
+    local state = rxp and rxp.v2 and rxp.v2.state
+    local window = state and state.guideWindow
+    if not window or window.frame ~= f then return end
+    -- The host measures the steps during Show, before child anchors can settle.
+    -- Check once on the next queued layout. A new owner cancels this return.
+    local ticket = {window=window}
+    returning = ticket
+    C_Timer.After(0, function()
+        if returning == ticket then ticket.ready = true; queue() end
+    end)
 end
 
 local function limit(t, max)
@@ -219,10 +231,36 @@ local function reflow(d)
     if d.q.Items and d.q.Items.Follow then d.q.Items.Follow() end
 end
 
+-- Zygor gives the hamburger a fixed level, but the mouse-enabled title
+-- inherits the extra levels of the dock. Keep the native button on top.
+local function releaseMenu(d)
+    if d.menu and d.menu:GetFrameLevel() == d.raisedLevel then
+        d.menu:SetFrameLevel(d.menuLevel)
+    end
+    d.menu, d.menuLevel, d.raisedLevel = nil, nil, nil
+end
+
+local function positionMenu(d)
+    local border = d.f.Border
+    local button = border and border.MenuSettingsButton
+    local titleBar = border and border.TitleBar
+    if d.menu and (d.menu ~= button or not titleBar or d.menu:GetFrameLevel() ~= d.raisedLevel) then
+        releaseMenu(d)
+    end
+    if not button or not titleBar then return end
+    local level, titleLevel = button:GetFrameLevel(), titleBar:GetFrameLevel()
+    if level <= titleLevel then
+        d.menu, d.menuLevel = button, d.menuLevel or level
+        d.raisedLevel = titleLevel + 1
+        button:SetFrameLevel(d.raisedLevel)
+    end
+end
+
 local function detach()
     local d = dock
     if not d then return end
     dock = nil
+    releaseMenu(d)
     releaseBar(d)
     for tab, state in pairs(d.tabs or {}) do
         if state.right then tab.Text:SetPoint(unpack(state.right)) end
@@ -374,6 +412,7 @@ local function layout(z, d)
     d.pad, d.gap = boxed and pad[1] or 0, (boxed and pad[2] or 0) + 6
     d.bottomGap = (boxed and (pad[3] or pad[2]) or 0) + 6
     local headerHeight = header(d, boxed, pad)
+    positionMenu(d)
     trackBar(z, d)
     tabLabels(d, z.Tabs and z.Tabs.Pool)
     local form = feedback(z)
@@ -457,6 +496,74 @@ end
 local function integratedRXP()
     if nativeDock or hasDaylightSPF() then return getRXP() end
 end
+local function positioned(region)
+    if not (region and region.GetRect and region:IsVisible()) then return false end
+    local x, y, width, height = region:GetRect()
+    return x and y and width and height and width > 0 and height > 0
+end
+
+local function restoreSteps(rxp, window)
+    local v = rxp.v2
+    local state = v and v.state
+    if not state or state.guideWindow ~= window or not window.frame:IsVisible() then return end
+    local settings = rxp.settings
+    local profile = settings and settings.profile
+    if profile and (profile.showEnabled == false or profile.hideGuideWindow) then return end
+    if window.guideSteps and window.guideSteps.frame and window.guideSteps.frame:IsShown() then return end
+    if settings and settings.IsStepListShown and settings:IsStepListShown() then return end
+    if hasDaylightSPF() and DaylightUI_SPFCharDB and DaylightUI_SPFCharDB.rxpFolded then return end
+
+    local name = rxp.player and rxp.player.name
+    local player = state.player and state.player[name]
+    local sf = player and player.activeStepFrame
+    if not (name and state.player and v.UpdateGuideWindow) then return end
+    local items = player and player.activeStepItems or {}
+    if #items == 0 then
+        -- Use only the view portion of RXP's update. UpdateActiveStepsFrame
+        -- also broadcasts progress to the group, which a handoff must not do.
+        local steps = rxp.RXPFrame and rxp.RXPFrame.activeSteps
+        if not (steps and v.IsActiveStepShown
+            and v.ReconcileActiveStepItems and v.UpdatePlayerActiveStepItem) then return end
+        local expected = false
+        for _,step in ipairs(steps) do
+            if v:IsActiveStepShown(step) then expected = true; break end
+        end
+        if not expected then return end
+        if not sf and v.GetActiveStepsFrame then
+            sf = v:GetActiveStepsFrame(name)
+            player = state.player[name]
+        end
+        if not (player and sf and player.childContainer == sf and sf.frame and sf.frame:IsShown()) then return end
+        v:ReconcileActiveStepItems(player, steps, "RXPV2ActiveStepItem",
+            v.UpdatePlayerActiveStepItem, v.PlayerActiveStepItemNeedsUpdate)
+    else
+        -- Use IsShown for a card inside a collapsed clip. Any laid-out
+        -- objective is enough to leave the entire view alone, even scrolled.
+        if not (sf and sf.frame and sf.frame:IsShown() and sf.content and sf.DoLayout) then return end
+        local shown = {}
+        for _,item in ipairs(items) do
+            if item.frame and item.frame:GetParent() == sf.content and item.frame:IsShown()
+                and item.card and item.card:IsShown() then
+                if positioned(item.card) then
+                    if (item.activeElementRows or 0) == 0 then return end
+                    for i=1,item.activeElementRows do
+                        local row = item.elementRows and item.elementRows[i]
+                        if row and positioned(row.text) then return end
+                    end
+                end
+                shown[#shown+1] = item
+            end
+        end
+        if #shown == 0 then return end
+        sf:DoLayout()
+        for _,item in ipairs(shown) do
+            if item.RefreshElements then item:RefreshElements() end
+        end
+    end
+    -- Let the dock measure the restored body without jumping to a step.
+    v:UpdateGuideWindow(false)
+end
+
 local function viewer()
     return _G.ZGV or _G.ZygorGuidesViewer
 end
@@ -506,6 +613,17 @@ refresh = function()
     if suppress and r and r:IsShown() then
         hidden = r
         r:Hide()
+    end
+    if suppress or disabled or not integrated or (returning and returning.window.frame ~= r) then
+        returning = nil
+    elseif returning and returning.ready then
+        if IsMouseButtonDown and IsMouseButtonDown("LeftButton") then
+            events:RegisterEvent("GLOBAL_MOUSE_UP")
+        else
+            local window = returning.window
+            returning = nil
+            restoreSteps(integrated, window)
+        end
     end
     if dock then layout(z, dock) end
 end
@@ -575,6 +693,7 @@ ui:RegisterModule("ZygorForDaylightTracker", {
             setMode("zygor", true)
         end},
         {type="button", label="Zygor for Daylight", text="Profiles", func=function() G.ShowProfiles() end},
+        {type="button", label = "Release notes", text="What's New", func=function() G.ShowWhatsNew() end},
     }}}}}},
     OnEnable=function() disabled=false; queue() end,
     OnDisable=function() disabled=true; queue() end,
@@ -591,6 +710,7 @@ G.RegisterProfiles({
 for _, event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","ADDON_LOADED",
     "DISPLAY_SIZE_CHANGED","UI_SCALE_CHANGED","PLAYER_LOGOUT"}) do events:RegisterEvent(event) end
 events:SetScript("OnEvent", function(_, event)
+    if event == "GLOBAL_MOUSE_UP" then events:UnregisterEvent(event) end
     if event == "PLAYER_LOGOUT" then
         quitting = true
         -- The frame tree is discarded. Reparenting here resizes the viewer after
@@ -617,6 +737,7 @@ C_Timer.NewTicker(.5, function()
         local form = feedback(z)
         if (bar and bar.snapped and bar:IsShown() and bar or nil) ~= dock.bar
             or (form and form:IsShown() or false) ~= dock.rating then queue() end
+        positionMenu(dock)
         if dock.bar then positionBar(dock) end
         for _,tab in pairs(z.Tabs and z.Tabs.Pool or {}) do
             if tab.guide and tab.Button and tab.Button:IsShown() and not dock.tabs[tab] then queue(); break end

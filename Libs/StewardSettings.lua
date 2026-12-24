@@ -124,6 +124,11 @@ local function registerPanel()
         return b
     end
     button("Profiles", -52, ns.ShowProfiles, 130)
+    if ns.ShowWhatsNew then
+        local news=button("What's New", -52, ns.ShowWhatsNew, 130)
+        news:ClearAllPoints()
+        news:SetPoint("TOPLEFT",154,-52)
+    end
     local note = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     note:SetPoint("TOPLEFT", 16, -88)
     note:SetWidth(420)

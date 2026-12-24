@@ -1,3 +1,14 @@
+# 0.2.1
+
+### New
+
+- Open **What's New** in settings to read recent changes in game.
+
+### Fixed
+
+- The menu button opens Zygor settings while the guide is docked.
+- Closing Zygor now restores missing steps when you return to another docked guide. Your progress and scroll position stay intact.
+
 # 0.2.0
 
 - Zygor’s action buttons sit beside the heading, leaving more room for guide steps and quests. They appear on the left when space allows. Drag the bar to place it yourself.

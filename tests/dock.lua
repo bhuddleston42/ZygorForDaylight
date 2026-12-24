@@ -45,6 +45,7 @@ function F:HookScript(e,fn)
 end
 function F:fire(e,...) if self.scripts[e] then self.scripts[e](self,...) end end
 function F:RegisterEvent(e) self.events[e]=true end
+function F:UnregisterEvent(e) self.events[e]=nil end
 function F:Show() if not self.shown then self.shown=true; self:fire("OnShow") end end
 function F:Hide() if self.shown then self.shown=false; self:fire("OnHide") end end
 function F:SetShown(v) if v then self:Show() else self:Hide() end end
@@ -62,6 +63,12 @@ end
 function F:SetAlpha(v) self.alpha=v end
 function F:SetText(v) self.text=v end
 function F:SetFrameStrata(v) self.strata=v end
+function F:GetFrameLevel() return self.level or (self.parent and self.parent:GetFrameLevel()+1 or 0) end
+function F:SetFrameLevel(level)
+    assert(not combat,"changing a frame level in combat")
+    self.level=level
+    self.levelWrites=(self.levelWrites or 0)+1
+end
 function F:EnableMouse(v) self.mouse=v end
 function F:SetWordWrap(v) self.wrap=v end
 function F:CreateTexture() return CreateFrame("Texture",nil,self) end
@@ -172,6 +179,17 @@ end
 local master=CreateFrame("Frame",nil,UIParent)
 master:SetPoint("CENTER",UIParent,"CENTER",60,12)
 local f=CreateFrame("Frame",nil,master)
+-- The native hamburger is a sibling of the draggable title, pinned to level 5.
+-- Adding a slot and clip raises the title from level 4 to level 6.
+f.Border=CreateFrame("Frame",nil,f)
+local drag=CreateFrame("Frame",nil,f.Border)
+local menu=CreateFrame("Button",nil,f.Border)
+f.Border.TitleBar, f.Border.MenuSettingsButton=drag,menu
+drag:EnableMouse(true)
+menu:SetFrameLevel(5)
+local clicks=0
+local function openMenu() clicks=clicks+1 end
+menu:SetScript("OnClick",openMenu)
 f:SetPoint("TOPLEFT",master,"TOPLEFT",0,0)
 f:SetClampedToScreen(true)
 ZGV={Frame=f,MasterFrame=master,CurrentStep={},loading=true,db={profile={enable_viewer=true}},
@@ -206,6 +224,16 @@ eq(fade.path,"fade")
 local slot=fade.frames()[1]
 local clip=master.parent
 eq(clip.parent,slot)
+eq(menu:GetFrameLevel()>drag:GetFrameLevel(),true,"hamburger above the docked drag surface")
+eq(drag.mouse,true,"drag surface still works")
+eq(menu.scripts.OnClick,openMenu,"native click handler retained")
+if menu:GetFrameLevel()>drag:GetFrameLevel() then menu:fire("OnClick") end
+eq(clicks,1,"native menu reached")
+local writes=menu.levelWrites
+tick()
+eq(menu.levelWrites,writes,"no redundant writes on refresh")
+menu:SetFrameLevel(5);tick()
+eq(menu:GetFrameLevel()>drag:GetFrameLevel(),true,"recover after Zygor reapplies its skin")
 eq(f.parent,master)
 eq(f:IsVisible(),true)
 eq(f.w,300)
@@ -269,7 +297,6 @@ do
     bar:Hide();flush();eq(slot.h,290)
     ZGV.ActionBar=nil;tick()
     eq(select(4,bar:GetPoint()),21,"release original anchor")
-    f.Border=CreateFrame("Frame",nil,f)
     local rating=CreateFrame("Frame",nil,f.Border)
     f.Border.Scroll=CreateFrame("ScrollFrame",nil,f.Border)
     rating.scroll=CreateFrame("ScrollFrame",nil,rating)
@@ -357,8 +384,10 @@ eq(y(),-51-slot.h-6,"recover latest anchor after combat")
 view:SetPoint("TOPRIGHT",holder,"TOPRIGHT",0,-40)
 combat=true; selectGuide("none")
 eq(master.parent,clip,"defer protected move")
+eq(menu:GetFrameLevel()>drag:GetFrameLevel(),true,"menu remains usable during deferred undock")
 combat=false;event("PLAYER_REGEN_ENABLED")
 eq(master.parent,UIParent)
+eq(menu:GetFrameLevel(),5,"restore native level on undock")
 eq(addon.ActionLabel(),"Left-click opens embedded guide settings")
 eq(select(2,f:GetPoint()),master)
 eq(select(4,master:GetPoint()),60)
@@ -371,8 +400,11 @@ view:ClearAllPoints()
 view:SetPoint("BOTTOMRIGHT",holder,"BOTTOMRIGHT",0,0)
 selectGuide("auto")
 eq(y(),slot.h+6,"upward tracker")
+eq(menu:GetFrameLevel()>drag:GetFrameLevel(),true,"redock keeps menu above title")
+menu:SetFrameLevel(12)
 eq(select(5,slot:GetPoint()),-12,"bottom padding on upward tracker")
 mod.OnDisable();flush();eq(y(),0)
+eq(menu:GetFrameLevel(),12,"leave a newer skin's higher level alone")
 mod.OnEnable();flush();eq(master.parent,clip)
 local r=CreateFrame("Frame",nil,UIParent)
 RXP={v2={IsEnabled=function() return true end,state={guideWindow={frame=r}}},settings={profile={}}}
@@ -403,6 +435,96 @@ eq(r.shown,false)
 eq(option.order[3],"auto")
 eq(option.order[4],"rxp")
 eq(addon.ActionLabel(),"Left-click opens Zygor")
+-- Closing the native viewer can expose a header over a zero-height clip.
+-- RXP has current steps even if its cards never laid out while hidden.
+do
+    local v=RXP.v2
+    local w=v.state.guideWindow
+    local viewport=CreateFrame("Frame",nil,r)
+    local sf={frame=CreateFrame("Frame",nil,viewport)}
+    sf.content=CreateFrame("Frame",nil,sf.frame)
+    local item={frame=CreateFrame("Frame",nil,sf.content),activeElementRows=1}
+    item.card=CreateFrame("Frame",nil,item.frame)
+    local label=CreateFrame("FontString",nil,item.card)
+    item.elementRows={{text=label}}
+    function item.card:GetRect() return 50,100,300,70 end
+    function label:GetRect() if self.placed then return 60,110,220,24 end end
+    local player={activeStepFrame=sf,childContainer=sf,activeStepItems={item}}
+    RXP.player={name="Player"}
+    local steps={{active=true,sticky=true}}
+    RXP.RXPFrame={activeSteps=steps}
+    v.state.player={Player=player}
+    local layouts,rows,snapshots,builds=0,0,0,0
+    function sf:DoLayout() layouts=layouts+1 end
+    function item:RefreshElements() rows=rows+1;label.placed=true end
+    function v:UpdateGuideWindow(scroll)
+        eq(scroll,false,"keep the scroll position")
+        eq(r:IsVisible(),true,"wait for the handoff")
+        snapshots=snapshots+1
+        viewport:Show()
+    end
+    function v:IsActiveStepShown(step) return step.active and not step.hidetip end
+    function v:UpdatePlayerActiveStepItem() end
+    function v:ReconcileActiveStepItems(p,current,kind,update)
+        eq(p,player);eq(current,steps);eq(kind,"RXPV2ActiveStepItem");eq(update,v.UpdatePlayerActiveStepItem)
+        builds=builds+1
+        p.activeStepItems={item}
+    end
+    local broadcasts=0
+    function v:UpdateActiveStepsFrame() broadcasts=broadcasts+1 end
+    local function closeViewer() f:Show();flush();f:Hide();flush() end
+    viewport:Hide()
+    f:Hide()
+    table.remove(timers,1)()
+    eq(r.shown,true);eq(layouts,0,"no synchronous layout inside Show")
+    flush()
+    eq(layouts,1,"recover collapsed card area on X")
+    eq(rows,1);eq(snapshots,1);eq(viewport:IsVisible(),true)
+    closeViewer();tick();tick()
+    eq(layouts,1,"healthy returns need no repairs");eq(snapshots,1)
+    label.placed=false
+    closeViewer()
+    eq(rows,2,"repair missing row geometry even at a valid width")
+    player.activeStepItems={}
+    steps[1].hidetip=true
+    closeViewer();eq(builds,0,"no displayable objectives")
+    steps[1].hidetip=nil
+    closeViewer();eq(builds,1,"recover missing cards without a group update")
+    label.placed=false
+    w.guideSteps={frame=CreateFrame("Frame",nil,r)}
+    closeViewer();eq(rows,2,"leave the step list alone")
+    w.guideSteps=nil
+    DaylightUI_SPFCharDB={rxpFolded=true}
+    closeViewer();eq(rows,2,"preserve folded view")
+    DaylightUI_SPFCharDB=nil
+    f:Show();flush();f:Hide();table.remove(timers,1)();f:Show();flush()
+    eq(rows,2,"cancel when Zygor reopens")
+    f:Hide();table.remove(timers,1)();combat=true;flush()
+    eq(rows,2,"defer in combat")
+    combat=false;event("PLAYER_REGEN_ENABLED")
+    eq(rows,3,"finish the pending handoff after combat")
+    label.placed=false
+    IsMouseButtonDown=function(button) return button=="LeftButton" end
+    closeViewer();eq(rows,3,"never relayout while clicking a checkbox")
+    IsMouseButtonDown=nil
+    event("GLOBAL_MOUSE_UP");eq(rows,4,"one check after release")
+    event("GLOBAL_MOUSE_UP");tick();eq(rows,4)
+    player.activeStepItems={}
+    player.activeStepFrame,player.childContainer=nil,nil
+    function v:GetActiveStepsFrame(name)
+        eq(name,"Player")
+        player.activeStepFrame,player.childContainer=sf,sf
+        return sf
+    end
+    closeViewer();eq(builds,2,"create a missing player container from current steps")
+    RXP.settings.profile.hideGuideWindow=true
+    closeViewer();eq(r.shown,false,"respect a guide hidden in RestedXP settings")
+    RXP.settings.profile.hideGuideWindow=nil
+    r:Show();flush()
+    eq(broadcasts,0)
+    RXP.player,RXP.RXPFrame,v.state.player=nil,nil,nil
+    f:Show();flush()
+end
 f:Hide();flush()
 eq(master.parent,UIParent)
 eq(r.shown,true,"restore the other guide when Zygor closes")

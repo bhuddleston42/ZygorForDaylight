@@ -1,5 +1,5 @@
 -- Shared by Steward addons. Each addon owns its own account store.
-local P=LibStub:NewLibrary("StewardProfiles-1.0",6)
+local P=LibStub:NewLibrary("StewardProfiles-1.0",7)
 if not P then return end
 
 local function occupied(alias)
@@ -642,4 +642,86 @@ function Model:Show()
     if not self.frame then self.frame=dialog(self) end
     self.frame:Show()
     self.frame.refresh()
+end
+
+-- Build on demand. One reader can show any addon's notes without opening
+-- or changing a profile. Nothing is saved or shown at login.
+function P:ShowNews(addon,title,notes)
+    self.newsWindows=self.newsWindows or {}
+    local f=self.newsWindows[addon]
+    if self.news and self.news~=f then self.news:Hide() end
+    if not f then
+        local theme,_,panel,label,action=appearance()
+        local native=theme=="Blizzard"
+        f=CreateFrame("Frame",addon.."ReleaseNotes",UIParent,native and "BasicFrameTemplateWithInset" or "BackdropTemplate")
+        self.newsWindows[addon]=f
+        f:SetFrameStrata("FULLSCREEN_DIALOG")
+        f:SetClampedToScreen(true)
+        f:SetPoint("CENTER")
+        f:EnableMouse(true)
+        f:SetMovable(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart",f.StartMoving)
+        f:SetScript("OnDragStop",f.StopMovingOrSizing)
+        if not native then
+            panel(f,false)
+            local close=action(f,"X",28,23)
+            setButtonText(close,"X")
+            close:SetSize(28,23)
+            close:SetPoint("TOPRIGHT",-8,-6)
+            close:SetScript("OnClick",function() f:Hide() end)
+        end
+        f.heading=f.TitleText or (f.TitleContainer and f.TitleContainer.TitleText)
+        if not f.heading then
+            f.heading=label(f,"","GameFontNormalLarge")
+            f.heading:SetPoint("TOPLEFT",20,-10)
+        end
+        table.insert(UISpecialFrames,f:GetName())
+        f.scroll=CreateFrame("ScrollFrame",nil,f,"UIPanelScrollFrameTemplate")
+        f.scroll:SetPoint("TOPLEFT",20,-42)
+        f.scroll:SetPoint("BOTTOMRIGHT",-40,20)
+        f.scroll:EnableMouseWheel(true)
+        f.scroll:SetScript("OnMouseWheel",function(self,delta)
+            self:SetVerticalScroll(math.max(0,math.min(self:GetVerticalScrollRange(),self:GetVerticalScroll()-delta*38)))
+        end)
+        f.body=CreateFrame("Frame",nil,f.scroll)
+        f.body:SetSize(400,1)
+        f.scroll:SetScrollChild(f.body)
+        f.label=label
+    end
+    self.news=f
+    f.heading:SetText(title.." - What's New")
+    local width=math.min(490,UIParent:GetWidth()-32)
+    f:SetWidth(width)
+    f.body:SetWidth(width-60)
+    if not f.lines then
+        f.lines={}
+        for i,entry in ipairs(notes) do
+            local version,section=entry[1]=="version",entry[1]=="heading"
+            local value=version and (entry[2]=="Unreleased" and "Preview" or "Version "..entry[2]) or entry[2]
+            local font=version and "GameFontNormalLarge" or section and "GameFontNormal" or "GameFontHighlight"
+            local line=f.label(f.body,value,font)
+            line:SetWordWrap(true)
+            line:SetJustifyV("TOP")
+            f.lines[i]=line
+        end
+    end
+    local y=0
+    for i,line in ipairs(f.lines) do
+        local kind=notes[i][1]
+        if i>1 then y=y+(kind=="version" and 16 or kind=="heading" and 6 or 0) end
+        local indent=kind=="item" and 10 or 0
+        line:ClearAllPoints()
+        line:SetPoint("TOPLEFT",indent,-y)
+        line:SetWidth(width-62-indent)
+        line:SetHeight(0)
+        local h=math.ceil(line:GetStringHeight())+2
+        line:SetHeight(h)
+        y=y+h+8
+    end
+    f.body:SetHeight(math.max(1,y))
+    f:SetHeight(math.min(UIParent:GetHeight()-32,480,math.max(165,y+64)))
+    f:Show()
+    f.scroll:SetVerticalScroll(0)
+    f:Raise()
 end
